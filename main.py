@@ -28,13 +28,14 @@ def main():
         log_data = parse_log_file(log_filename)
         billing_data = parse_billing_file(billing_filename)
         report = build_report(log_data, billing_data)
+
+        display_report(report)
+        save_json_report(report)
+        save_csv_report(report)
     except (OSError, UnicodeError, ValueError) as error:
         print(f"Error: {error}")
         return 1
 
-    display_report(report)
-    save_json_report(report)
-    save_csv_report(report)
     print("\nReports saved to report.json and report.csv.")
     return 0
 
