@@ -14,7 +14,6 @@
 2026-12-11 09:03:40 WARNING web Memory usage elevated
 2026-12-11 09:04:05 ERROR auth Authentication service error
 2026-12-11 09:04:20 WARNING web CPU usage elevated
-2026-12-11 09:04:35 WARNING web Traffic spike detected
 2026-12-11 09:05:05 WARNING db Backup taking longer than expected
 ### log rotated ###
 corrupted entry
