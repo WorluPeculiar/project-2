@@ -11,7 +11,7 @@ The project was designed to:
 1. Read and validate timestamped application log records.
 2. Count ERROR and WARNING events for each service.
 3. Skip malformed log records while keeping a count of rejected lines.
-4. identify the busiest minute from all valid log events.
+4. Identify the busiest minute from all valid log events.
 5. Read billing data and aggregate costs by service.
 6. Compare each service's total cost with its budget.
 7. Display readable summaries and generate JSON and CSV reports.
