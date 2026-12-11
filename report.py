@@ -2,12 +2,21 @@
 
 import csv
 import json
+from decimal import Decimal, ROUND_HALF_UP
 
 from tabulate import tabulate
 
 
+def _money_as_float(value):
+    """Format a monetary value to two decimal places for report output."""
+    amount = Decimal(str(value)).quantize(
+        Decimal("0.01"), rounding=ROUND_HALF_UP
+    )
+    return float(amount)
+
+
 def build_report(log_data, billing_data):
-    """Combine log counts and billing totals into one report structure."""
+    """Combine log counts and billing totals into a JSON-friendly report."""
     service_names = sorted(set(log_data["services"]) | set(billing_data))
     services = {}
 
@@ -15,16 +24,19 @@ def build_report(log_data, billing_data):
         log_counts = log_data["services"].get(
             service, {"ERROR": 0, "WARNING": 0}
         )
-        billing = billing_data.get(service, {"cost": 0.0, "budget": 0.0})
-        cost = round(billing["cost"], 2)
-        budget = round(billing["budget"], 2)
+        billing = billing_data.get(
+            service, {"cost": Decimal("0"), "budget": Decimal("0")}
+        )
+        raw_cost = Decimal(str(billing["cost"]))
+        raw_budget = Decimal(str(billing["budget"]))
 
         services[service] = {
             "errors": log_counts["ERROR"],
             "warnings": log_counts["WARNING"],
-            "total_cost": cost,
-            "budget": budget,
-            "over_budget": cost > budget,
+            "total_cost": _money_as_float(raw_cost),
+            "budget": _money_as_float(raw_budget),
+            # Compare unrounded values so a small overrun is not hidden.
+            "over_budget": raw_cost > raw_budget,
         }
 
     return {
@@ -38,7 +50,7 @@ def build_report(log_data, billing_data):
 
 
 def display_report(report):
-    """Print the log and billing summaries as terminal tables."""
+    """Print the log and billing summaries as readable terminal tables."""
     log_rows = [
         [name, details["errors"], details["warnings"]]
         for name, details in report["services"].items()
@@ -56,15 +68,17 @@ def display_report(report):
     ]
 
     print("\nLOG SUMMARY")
-    print(tabulate(log_rows, headers=["Service", "ERROR", "WARNING"], tablefmt="github"))
+    print(tabulate(
+        log_rows,
+        headers=["Service", "ERROR", "WARNING"],
+        tablefmt="github",
+    ))
     print("\nBILLING SUMMARY")
-    print(
-        tabulate(
-            billing_rows,
-            headers=["Service", "Total Cost", "Budget", "Over Budget"],
-            tablefmt="github",
-        )
-    )
+    print(tabulate(
+        billing_rows,
+        headers=["Service", "Total Cost", "Budget", "Over Budget"],
+        tablefmt="github",
+    ))
     print(
         "\nMalformed log lines skipped: "
         f'{report["log_summary"]["malformed_lines_skipped"]}'
@@ -87,17 +101,11 @@ def save_json_report(report, filename="report.json"):
 def save_csv_report(report, filename="report.csv"):
     """Save one combined row per service to CSV."""
     fieldnames = [
-        "service",
-        "errors",
-        "warnings",
-        "total_cost",
-        "budget",
-        "over_budget",
+        "service", "errors", "warnings", "total_cost", "budget", "over_budget"
     ]
 
     with open(filename, "w", newline="", encoding="utf-8") as file:
         writer = csv.DictWriter(file, fieldnames=fieldnames)
         writer.writeheader()
-
         for service, details in report["services"].items():
             writer.writerow({"service": service, **details})
