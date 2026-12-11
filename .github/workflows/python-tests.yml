@@ -45,25 +45,41 @@ jobs:
           with open("report.json", encoding="utf-8") as file:
               report = json.load(file)
 
-          assert report["log_summary"]["malformed_lines_skipped"] == 2
-          assert report["log_summary"]["busiest_minute"] == "2026-12-11 09:00"
+          assert report["log_summary"] == {
+              "malformed_lines_skipped": 2,
+              "busiest_minute": "2026-12-11 09:00",
+              "busiest_minute_event_count": 5,
+          }
 
-          expected = {
+          expected_logs = {
               "web": (2, 5),
               "db": (2, 3),
               "auth": (1, 2),
               "payments": (1, 1),
           }
-          for service, counts in expected.items():
+          for service, counts in expected_logs.items():
               actual = report["services"][service]
               assert (actual["errors"], actual["warnings"]) == counts
 
+          expected_billing = {
+              "platform": (1646.15, 2050.00, False),
+              "data": (1700.80, 1500.00, True),
+              "analytics": (665.10, 1000.00, False),
+              "payments": (1961.05, 1950.00, True),
+          }
+          for service, expected in expected_billing.items():
+              actual = report["services"][service]
+              assert (
+                  actual["total_cost"], actual["budget"], actual["over_budget"]
+              ) == expected
+
           with open("report.csv", newline="", encoding="utf-8") as file:
               rows = {row["service"]: row for row in csv.DictReader(file)}
+          assert set(rows) == set(report["services"])
+          for service, (cost, budget, over_budget) in expected_billing.items():
+              assert float(rows[service]["total_cost"]) == cost
+              assert float(rows[service]["budget"]) == budget
+              assert rows[service]["over_budget"] == str(over_budget)
 
-          assert rows["platform"]["total_cost"] == "1646.15"
-          assert rows["data"]["total_cost"] == "1700.8"
-          assert rows["analytics"]["total_cost"] == "665.1"
-          assert rows["payments"]["total_cost"] == "1961.05"
-          print("JSON and CSV reports contain the expected results.")
+          print("JSON and CSV reports contain all expected results.")
           PY
