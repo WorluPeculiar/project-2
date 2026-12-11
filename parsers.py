@@ -3,13 +3,18 @@
 import csv
 from collections import Counter
 from datetime import datetime
+from decimal import Decimal, InvalidOperation
 
 
 def parse_log_file(filename):
-    """Count ERROR/WARNING events per service and find the busiest minute.
+    """Count ERROR/WARNING events by service and find the busiest minute.
 
-    Malformed log lines are skipped and included in malformed_lines.
-    Expected format: YYYY-MM-DD HH:MM:SS LEVEL SERVICE message...
+    Expected record format:
+        YYYY-MM-DD HH:MM:SS LEVEL SERVICE message...
+
+    Valid levels are ERROR, WARNING, INFO, and DEBUG. Every valid record
+    contributes to the busiest-minute count; only ERROR and WARNING records
+    contribute to the service-level alert totals. Invalid lines are skipped.
     """
     service_counts = {}
     minute_counts = Counter()
@@ -17,14 +22,12 @@ def parse_log_file(filename):
 
     with open(filename, "r", encoding="utf-8") as file:
         for line in file:
-            parts = line.rstrip("\n").split(" ", 4)
-
+            parts = line.strip().split(maxsplit=4)
             if len(parts) != 5:
                 malformed_lines += 1
                 continue
 
-            date_text, time_text, level, service, _message = parts
-
+            date_text, time_text, level, service, message = parts
             try:
                 timestamp = datetime.strptime(
                     f"{date_text} {time_text}", "%Y-%m-%d %H:%M:%S"
@@ -33,7 +36,11 @@ def parse_log_file(filename):
                 malformed_lines += 1
                 continue
 
-            if level not in {"ERROR", "WARNING", "INFO", "DEBUG"} or not service:
+            if level not in {"ERROR", "WARNING", "INFO", "DEBUG"}:
+                malformed_lines += 1
+                continue
+
+            if not service or not message:
                 malformed_lines += 1
                 continue
 
@@ -44,17 +51,13 @@ def parse_log_file(filename):
                 counts = service_counts.setdefault(
                     service, {"ERROR": 0, "WARNING": 0}
                 )
-                if level == "ERROR":
-                    counts["ERROR"] += 1
-                else:
-                    counts["WARNING"] += 1
+                counts[level] += 1
 
-    busiest_minute = None
-    if minute_counts:
-        busiest_minute = min(
-            minute_counts,
-            key=lambda minute: (-minute_counts[minute], minute),
-        )
+    # Resolve ties consistently by choosing the earliest minute.
+    busiest_minute = (
+        min(minute_counts, key=lambda minute: (-minute_counts[minute], minute))
+        if minute_counts else None
+    )
 
     return {
         "services": service_counts,
@@ -66,11 +69,28 @@ def parse_log_file(filename):
     }
 
 
-def parse_billing_file(filename):
-    """Read billing rows and return total cost and budget per service.
+def _parse_money(value, row_number, field_name):
+    """Convert a CSV money value to a finite, non-negative Decimal."""
+    try:
+        amount = Decimal(value.strip())
+    except (AttributeError, InvalidOperation, ValueError):
+        raise ValueError(
+            f"Invalid {field_name} on billing row {row_number}."
+        ) from None
 
-    The CSV must contain service, cost, and budget columns. If a service
-    appears more than once, its costs are added and its budget is counted once.
+    if not amount.is_finite() or amount < 0:
+        raise ValueError(
+            f"Invalid {field_name} on billing row {row_number}: "
+            "amount must be finite and non-negative."
+        )
+    return amount
+
+
+def parse_billing_file(filename):
+    """Aggregate billing costs per service using exact decimal arithmetic.
+
+    The CSV must contain service, cost, and budget columns. Repeated service
+    rows have their costs added, while their budget must remain consistent.
     """
     totals = {}
 
@@ -80,25 +100,22 @@ def parse_billing_file(filename):
 
         if not reader.fieldnames or not required_columns.issubset(reader.fieldnames):
             raise ValueError(
-                "billing.csv must contain service, cost, and budget columns."
+                "Billing CSV must contain service, cost, and budget columns."
             )
 
         for row_number, row in enumerate(reader, start=2):
-            try:
-                service = row["service"].strip()
-                cost = float(row["cost"])
-                budget = float(row["budget"])
-
-                if not service or cost < 0 or budget < 0:
-                    raise ValueError
-            except (TypeError, ValueError, AttributeError):
+            service = (row.get("service") or "").strip()
+            if not service:
                 raise ValueError(
-                    f"Invalid billing record on row {row_number}."
-                ) from None
+                    f"Invalid service on billing row {row_number}."
+                )
+
+            cost = _parse_money(row.get("cost"), row_number, "cost")
+            budget = _parse_money(row.get("budget"), row_number, "budget")
 
             if service not in totals:
-                totals[service] = {"cost": 0.0, "budget": budget}
-            elif abs(totals[service]["budget"] - budget) > 0.005:
+                totals[service] = {"cost": Decimal("0"), "budget": budget}
+            elif totals[service]["budget"] != budget:
                 raise ValueError(
                     f"Inconsistent budget for service '{service}'."
                 )
